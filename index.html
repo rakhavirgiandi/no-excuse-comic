@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Komikku</title>
+<style>
+:root{--bar:76px;--bg:#0d0d10;--fg:#fff;--muted:#ffffffb3}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#reader{position:fixed;inset:0 0 calc(var(--bar) + env(safe-area-inset-bottom)) 0;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
+#reader::-webkit-scrollbar{display:none}
+.page{height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;align-items:center;justify-content:center;padding:8px 0px;}
+.page img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;aspect-ratio:595.2/841.92;object-fit:contain;background:#fff;border-radius:4px;box-shadow:0 6px 30px #0008;user-select:none;-webkit-user-drag:none}
+#count{position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;background:#0009;backdrop-filter:blur(6px);padding:4px 10px;border-radius:99px;font-size:13px;z-index:5}
+#heading{position:fixed;top:max(10px,env(safe-area-inset-top));left:12px;font-size:14px;font-weight:600;z-index:5;text-shadow:0 1px 4px #000}
+#bar{position:fixed;left:0;right:0;bottom:0;height:calc(var(--bar) + env(safe-area-inset-bottom));padding:10px 14px env(safe-area-inset-bottom);display:flex;align-items:center;gap:12px;background:linear-gradient(#0d0d10cc,#000);border-top:1px solid #ffffff14;z-index:10}
+#cover{width:52px;height:52px;flex:none;border-radius:50%;background:#333 center/cover;border:3px solid #222;outline:1px solid #ffffff30;animation:spin 6s linear infinite;animation-play-state:paused}
+#bar.playing #cover{animation-play-state:running}
+@keyframes spin{to{transform:rotate(360deg)}}
+#info{flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+#title{display:inline-block;font-size:15px;font-weight:600}
+#title.scroll{animation:marq 10s linear infinite;padding-right:3em}
+@keyframes marq{to{transform:translateX(-50%)}}
+#artist{font-size:12px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis}
+#play{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:#000;font-size:18px;cursor:pointer;display:grid;place-items:center}
+#play:active{transform:scale(.92)}
+#bar.none{opacity:.6}
+@media (min-width:900px){#bar{left:50%;transform:translateX(-50%);max-width:520px;border-radius:14px 14px 0 0}}
+@media (prefers-reduced-motion:reduce){#cover,#title.scroll{animation:none}}
+</style>
+</head>
+<body>
+<div id="heading"></div>
+<div id="count"></div>
+<main id="reader"></main>
+<div id="bar">
+  <div id="cover"></div>
+  <div id="info"><span id="title"></span><div id="artist"></div></div>
+  <button id="play" aria-label="Putar / jeda">▶</button>
+</div>
+
+<script>
+/* ====== KONFIGURASI — edit bagian ini saja ====== */
+const CONFIG = {
+  title: "No Execute",
+  // Daftar halaman JPG (595.2 x 841.92 px), urut dari halaman 1.
+  // Kosongkan [] untuk melihat halaman demo.
+  pages: [
+    "assets/images/pages/1.png",
+    "assets/images/pages/2.png",
+    "assets/images/pages/3.png",
+    "assets/images/pages/4.png",
+    "assets/images/pages/5.png",
+    "assets/images/pages/6.png",
+    "assets/images/pages/7.png",
+    "assets/images/pages/8.png",
+    "assets/images/pages/9.png",
+    "assets/images/pages/10.png",
+    // "pages/002.jpg",
+  ],
+  // Daftar lagu. cover = gambar sampul lagu.
+  songs: [
+    { title: "Gemilang", artist: "Perunggu", src: "assets/music/Gemilang.mp3", cover: "assets/music/cover.jpeg" },
+  ],
+  // Opsional: lagu mulai berganti di halaman tertentu (halaman 1 = 1, lagu index mulai dari 0).
+  // Halaman tanpa entri tetap memakai lagu sebelumnya.
+  songAtPage: { 1: 0 /*, 5: 1 */ }
+};
+/* ================================================= */
+
+const $ = s => document.querySelector(s);
+const reader = $('#reader'), bar = $('#bar'), titleEl = $('#title'), artistEl = $('#artist'),
+      coverEl = $('#cover'), playBtn = $('#play'), countEl = $('#count');
+$('#heading').textContent = CONFIG.title;
+document.title = CONFIG.title;
+
+// Halaman demo (placeholder SVG) jika pages kosong
+const demo = !CONFIG.pages.length;
+const pages = demo ? Array.from({length: 6}, (_, i) => 'data:image/svg+xml,' + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="595.2" height="841.92"><rect width="100%" height="100%" fill="#fafafa"/><rect x="30" y="30" width="535" height="780" fill="none" stroke="#111" stroke-width="3"/><text x="50%" y="48%" text-anchor="middle" font-family="sans-serif" font-size="56" fill="#111">Halaman ${i+1}</text><text x="50%" y="54%" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#777">595,2 × 841,92 px</text></svg>`)) : CONFIG.pages;
+
+pages.forEach((src, i) => {
+  const s = document.createElement('section'); s.className = 'page'; s.dataset.i = i;
+  const img = new Image(); img.src = src; img.alt = `Halaman ${i+1}`;
+  img.width = 595.2; img.height = 841.92; img.decoding = 'async';
+  if (i > 1) img.loading = 'lazy';
+  img.draggable = false;
+  s.appendChild(img); reader.appendChild(s);
+});
+
+// Pemutar musik
+const audio = new Audio(); audio.loop = true; audio.preload = 'auto';
+const songs = CONFIG.songs; let cur = -1, wantPlay = false;
+
+function setSong(i) {
+  if (i === cur || !songs[i]) return;
+  cur = i; const s = songs[i];
+  titleEl.textContent = s.title; artistEl.textContent = s.artist || '';
+  coverEl.style.backgroundImage = s.cover ? `url("${s.cover}")` : '';
+  titleEl.classList.remove('scroll');
+  titleEl.textContent = s.title;
+  requestAnimationFrame(() => {
+    if (titleEl.scrollWidth > $('#info').clientWidth) {
+      titleEl.textContent = s.title + '\u00A0\u00A0•\u00A0\u00A0' + s.title; titleEl.classList.add('scroll');
+    }
+  });
+  audio.src = s.src;
+  if (wantPlay) audio.play().catch(() => {});
+}
+function ui() { bar.classList.toggle('playing', !audio.paused); playBtn.textContent = audio.paused ? '▶' : '❚❚'; }
+audio.addEventListener('play', ui); audio.addEventListener('pause', ui);
+
+if (songs.length) {
+  setSong(0);
+  playBtn.onclick = () => {
+    if (audio.paused) { wantPlay = true; audio.play().catch(() => {}); } else { wantPlay = false; audio.pause(); }
+  };
+  // Browser butuh interaksi pertama untuk memutar audio
+  const kick = e => {
+    if (bar.contains(e.target)) return;
+    wantPlay = true; audio.play().catch(() => {});
+    removeEventListener('pointerdown', kick); removeEventListener('keydown', kick);
+  };
+  addEventListener('pointerdown', kick); addEventListener('keydown', kick);
+} else {
+  bar.classList.add('none'); titleEl.textContent = 'Belum ada lagu'; artistEl.textContent = 'Isi CONFIG.songs di index.html';
+  playBtn.disabled = true; playBtn.style.opacity = .4;
+}
+
+// Deteksi halaman aktif + ganti lagu sesuai halaman
+let page = 0;
+function onPage(n) {
+  page = n; countEl.textContent = `${n+1} / ${pages.length}`;
+  if (songs.length) {
+    let idx = null;
+    for (let p = n + 1; p >= 1; p--) if (CONFIG.songAtPage[p] !== undefined) { idx = CONFIG.songAtPage[p]; break; }
+    if (idx !== null) setSong(idx);
+  }
+  history.replaceState(null, '', '#' + (n + 1));
+}
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) onPage(+e.target.dataset.i); }), {root: reader, threshold: .6});
+reader.querySelectorAll('.page').forEach(p => io.observe(p));
+onPage(0);
+
+// Navigasi keyboard + buka via #nomor
+const go = n => reader.children[Math.max(0, Math.min(pages.length - 1, n))].scrollIntoView({behavior: 'smooth'});
+addEventListener('keydown', e => {
+  if (['ArrowDown', 'PageDown', ' ', 'ArrowRight'].includes(e.key)) { e.preventDefault(); go(page + 1); }
+  if (['ArrowUp', 'PageUp', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); go(page - 1); }
+});
+const h = parseInt(location.hash.slice(1)); if (h > 1) requestAnimationFrame(() => reader.children[Math.min(h, pages.length) - 1].scrollIntoView());
+</script>
+</body>
+</html>
